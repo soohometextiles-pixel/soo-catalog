@@ -296,7 +296,7 @@
   function calc() {
     var total = 0, count = 0;
     Object.keys(st.q).forEach(function (c) { if (st.q[c] > 0 && SETS[c]) { total += unit(c) * st.q[c]; count += st.q[c]; } });
-    if (st.bun) { if (!st.bun.pick) return { total: 0, count: 0, bundle: 0, pre: false, disc: 0, due: 0, wait: true }; total = BUN.was; }
+    if (st.bun) { if (!st.bun.picks || st.bun.picks.length < (BUN.pickQty || 1)) return { total: 0, count: 0, bundle: 0, pre: false, disc: 0, due: 0, wait: true }; total = BUN.was; }
     var bd = st.bun ? BUN.was - BUN.price : bundleDisc(), net = total - bd;
     var pre = st.method !== 'cod' && count > 0, disc = pre ? discFor(st.method, net) : 0;
     return { total: total, count: count, bundle: bd, pre: pre, disc: disc, due: net - disc };
@@ -444,7 +444,7 @@
   }
   function openOS(o) {
     o = o || {}; ensureOS();
-    if (o.bundle && BUN) { st.bun = { pick: null }; st.q = {}; BUN.fixed.forEach(function (c) { st.q[c] = 1; }); }
+    if (o.bundle && BUN) { st.bun = { pick: null, picks: [] }; st.q = {}; BUN.fixed.forEach(function (c) { st.q[c] = 1; }); }
     else if (st.bun) { st.bun = null; loadCart(); }
     if (o.method) st.method = o.method;
     if (o.code && SETS[o.code]) st.q[o.code] = Math.max(1, st.q[o.code] || 0);
@@ -733,27 +733,36 @@
      ------------------------------------------------------------------ */
   var STAR = '<svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>';
   var KIND = { S: 'طقم فخامة', F: 'طقم فلات', B: 'ملاية سرير' };
-  function bunNums() { var n = BUN ? BUN.fixed.length + 1 : 0; return n === 2 ? 'طقمين' : n + ' أطقم'; }
-  function bunDesc() { var k = BUN.fixed.map(function (c) { return KIND[SETS[c].g] || 'طقم'; }); k.push((BUN.pick === 'B' ? 'ملاية' : (KIND[BUN.pick] || 'طقم')) + ' من اختيارك'); return k.join(' + '); }
+  function bunNums() { var n = BUN ? BUN.fixed.length + (BUN.pickQty || 1) : 0; return n === 2 ? 'طقمين' : n + ' أطقم'; }
+  function bunDesc() { var k = BUN.fixed.map(function (c) { return KIND[SETS[c].g] || 'طقم'; }); var need = BUN.pickQty || 1; k.push((BUN.pick === 'B' ? (need > 1 ? need + ' ملايات' : 'ملاية') : (KIND[BUN.pick] || 'طقم')) + ' من اختيارك'); return k.join(' + '); }
   function shortName(c) { return SETS[c].t.replace(/^ملاية سرير\s*/, '').replace(/\s*-\s*4 قطع$/, ''); }
   function pickCodes() { return BUN ? Object.keys(SETS).filter(function (c) { return SETS[c].g === BUN.pick; }) : []; }
   function pickSheet(c) {
     if (!st.bun || !SETS[c]) return;
+    var need = BUN.pickQty || 1, picks = st.bun.picks || (st.bun.picks = []);
+    var idx = picks.indexOf(c);
+    if (idx >= 0 && picks.length >= need) picks.splice(idx, 1);
+    else if (picks.length < need) picks.push(c);
+    else picks[0] = c;
     Object.keys(st.q).forEach(function (k) { if (SETS[k] && SETS[k].g === BUN.pick) delete st.q[k]; });
-    st.q[c] = 1; st.bun.pick = c; render();
+    picks.forEach(function (k) { st.q[k] = (st.q[k] || 0) + 1; });
+    st.bun.pick = picks[0] || null; render();
   }
   function bunPanel() {
-    var pk = st.bun.pick;
+    var need = BUN.pickQty || 1, picksArr = st.bun.picks || [];
     var fixed = BUN.fixed.map(function (c) {
       var s = SETS[c];
       return '<div class="os-row on"><img src="' + s.i + '" alt="" width="56" height="70"><div class="os-rt"><b><span class="os-code">' + c + '</span><span class="os-off">في الباقة</span></b><span class="os-nm">' + esc(s.t) + '</span></div></div>';
     }).join('');
     var picks = pickCodes().map(function (c) {
-      return '<button type="button" class="bp-p' + (pk === c ? ' on' : '') + '" data-os="pick" data-code="' + c + '" aria-pressed="' + (pk === c) + '"><img src="' + SETS[c].i + '" alt="" loading="lazy"><b>' + c + '</b><span>' + esc(shortName(c)) + '</span></button>';
+      var n = picksArr.filter(function (k) { return k === c; }).length;
+      return '<button type="button" class="bp-p' + (n ? ' on' : '') + '" data-os="pick" data-code="' + c + '" aria-pressed="' + (n > 0) + '"><img src="' + SETS[c].i + '" alt="" loading="lazy"><b>' + c + (n > 1 ? ' ×' + n : '') + '</b><span>' + esc(shortName(c)) + '</span></button>';
     }).join('');
+    var pickLabel = need > 1 ? 'اختار ملايتين' : 'اختار ملاءتك';
+    var needMsg = picksArr.length >= need ? '' : ' <em class="bp-need">' + (need > 1 ? 'اختار ' + need + ' (اخترت ' + picksArr.length + ')' : 'لازم تختار واحدة') + '</em>';
     return '<div class="bp-hd"><div class="bp-k">' + STAR + 'باقة الجمعة البيضاء · النهارده بس</div><b>' + bunNums() + ' بـ <bdi dir="ltr">' + f(BUN.price) + '</bdi> جنيه <s><bdi dir="ltr">' + f(BUN.was) + '</bdi></s></b><span>وفّر ' + f(BUN.was - BUN.price) + ' جنيه</span></div>' +
       '<div class="os-sec"><i>1</i>أطقم الباقة</div><div class="os-list nolimit">' + fixed + '</div>' +
-      '<div class="os-sec"><i>2</i>اختار ملاءتك' + (pk ? '' : ' <em class="bp-need">لازم تختار واحدة</em>') + '</div><div class="bp-grid">' + picks + '</div>' +
+      '<div class="os-sec"><i>2</i>' + pickLabel + needMsg + '</div><div class="bp-grid">' + picks + '</div>' +
       '<button type="button" class="bp-x" data-os="exitbun">أو اطلب أطقم تانية بدل الباقة</button>';
   }
   function tileCD() {
@@ -764,17 +773,17 @@
     var els = $$('[data-frbundle]'); if (!els.length) return;
     els.forEach(function (el) {
       if (!BUN) { el.innerHTML = ''; return; }
-      var save = BUN.was - BUN.price, picks = pickCodes();
+      var save = BUN.was - BUN.price, picks = pickCodes(), need = BUN.pickQty || 1;
       var fig = BUN.fixed.map(function (c) { var s = SETS[c]; return '<figure><img src="' + s.i + '" alt="' + esc(s.t) + '"><figcaption><b>' + c + '</b>' + (KIND[s.g] || '') + '</figcaption></figure>'; }).join('<i class="plus">+</i>');
-      var sheets = '<figure class="fb-sheets">' + picks.map(function (c, i) { return '<img class="' + (i === 0 ? 'on' : '') + '" src="' + SETS[c].i + '" alt="" loading="lazy">'; }).join('') + '<figcaption><b>ملاية</b>من اختيارك</figcaption></figure>';
+      var sheets = '<figure class="fb-sheets">' + picks.map(function (c, i) { return '<img class="' + (i === 0 ? 'on' : '') + '" src="' + SETS[c].i + '" alt="" loading="lazy">'; }).join('') + '<figcaption><b>' + (need > 1 ? 'ملايتين' : 'ملاية') + '</b>من اختيارك</figcaption></figure>';
       el.innerHTML = '<section class="fbun"><div class="fb-tag">' + STAR + 'باقة الجمعة البيضاء · النهارده بس</div>' +
         '<h2 class="fb-h">' + bunNums() + ' في أوردر واحد.. بـ <span><bdi dir="ltr">' + f(BUN.price) + '</bdi> جنيه</span> بس!</h2>' +
         '<p class="fb-hook">' + bunDesc() + '، وأوضتك كلها تتغيّر مرة واحدة. الجمعة البيضاء بتيجي مرة في الأسبوع، والسعر ده بيختفي مع آخر النهارده.</p>' +
         '<div class="fb-pics">' + fig + '<i class="plus">+</i>' + sheets + '</div>' +
         '<div class="fb-price"><strong><bdi dir="ltr">' + f(BUN.price) + '</bdi> <small>جنيه</small></strong><s><bdi dir="ltr">' + f(BUN.was) + '</bdi></s><span class="fb-save">وفّر ' + f(save) + ' جنيه</span></div>' +
-        '<ul class="fb-list">' + BUN.fixed.map(function (c) { return '<li>' + esc(SETS[c].t) + ' <b>' + c + '</b></li>'; }).join('') + '<li>ملاية سرير 4 قطع من اختيارك (' + picks.length + ' تصميم)</li></ul>' +
+        '<ul class="fb-list">' + BUN.fixed.map(function (c) { return '<li>' + esc(SETS[c].t) + ' <b>' + c + '</b></li>'; }).join('') + '<li>' + (need > 1 ? need + ' × ملاية سرير 4 قطع من اختيارك' : 'ملاية سرير 4 قطع من اختيارك') + ' (' + picks.length + ' تصميم)</li></ul>' +
         tileCD() +
-        '<button class="btn btn-gold fb-go" type="button" data-frbun>' + '<svg class="ico"><use href="#i-gift"/></svg>اختار ملاءتك واطلب الباقة</button>' +
+        '<button class="btn btn-gold fb-go" type="button" data-frbun>' + '<svg class="ico"><use href="#i-gift"/></svg>' + (need > 1 ? 'اختار ملايتين واطلب الباقة' : 'اختار ملاءتك واطلب الباقة') + '</button>' +
         '<small class="fb-note">ادفع مقدمًا وهتوفّر كمان خصم الدفع المقدم. والسعر بيرجع لأصله بعد آخر النهارده.</small></section>';
     });
     if (!window.__fbCyc) {
